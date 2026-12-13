@@ -1,70 +1,60 @@
-# Détecteur de SMS spam pour AT&T
+# 📱 AT&T Spam Detector — Détecteur de spams par Deep Learning
 
-## 1. Le but du projet
-AT&T veut bloquer les SMS spam sans jamais bloquer un vrai SMS. J'ai entraîné deux modèles qui lisent un SMS et répondent : **spam** ou **pas spam** (en anglais « ham »). Ensuite je les ai comparés et j'ai gardé le plus adapté.
+Projet du **bloc 4** de la certification Jedha (CDSD) : analyse prédictive de données non structurées (texte) par l'IA.
 
-## 2. Les données
-- Fichier : `spam.csv` (base publique « SMS Spam Collection »), 5572 SMS en anglais au départ.
-- `v1` : l'étiquette (`ham` ou `spam`), `v2` : le texte du SMS.
-- **Nettoyage des doublons** : 403 SMS étaient copiés en double. Je les supprime avant de séparer les jeux, sinon une copie dans le Train et une copie dans le Test donneraient une note trop belle (le modèle reconnaîtrait le SMS par cœur). Il reste **5169 SMS**.
-- 4516 vrais SMS (87,4 %) et 653 spams (12,6 %) : les classes sont déséquilibrées.
-- Le fichier est lu avec l'encodage `latin-1`. Certains caractères spéciaux s'affichent bizarrement (par exemple « å£ ») : c'est un défaut du fichier d'origine.
+## 🎯 Le problème
+Les clients d'AT&T reçoivent sans cesse des SMS de spam. AT&T les signalait à la main et veut un **détecteur automatique**, qui repère un spam à partir du **seul contenu du SMS**.
 
-## 3. Ce que fait le notebook, étape par étape
-1. **Chargement, suppression des doublons et audit** des SMS (graphique spam / ham avec les pourcentages).
-2. **Séparation en 3 jeux (stratifiée)** : 60 % **Train** (3101 SMS, pour apprendre), 20 % **Validation** (1034 SMS, pour surveiller l'apprentissage) et 20 % **Test** (1034 SMS, l'examen final, jamais vu avant la fin).
-3. **Augmentation des données** : pour avoir plus de spams à apprendre, je crée de nouveaux SMS en permutant quelques mots (392 spams → 784). Je le fais **seulement sur le Train**, jamais sur la Validation ni le Test.
-4. **Transformer le texte en nombres** : chaque mot reçoit un numéro (Tokenizer, 10 000 mots maximum, appris sur le Train seulement pour éviter la fuite de données). Tous les SMS sont ramenés à 50 mots (padding).
-5. **Modèle Dense** (le plus simple) : Embedding (16), moyenne des mots, couche Dense de 24 neurones, Dropout 0,2, sortie sigmoïde. Perte : binary cross-entropy.
-6. **Modèle LSTM** (plus compliqué) : Embedding, LSTM de 32 unités, Dropout 0,3, sortie sigmoïde. Un arrêt automatique (EarlyStopping) garde les poids du meilleur tour sur la Validation (ici le tour 4).
-7. **Générateur de texte** : un modèle de langage simple (pas un GAN) qui invente des SMS de spam. Je mesure sa qualité avec le modèle Dense.
-8. **Mots-signaux** : je regarde quels mots font le plus monter la probabilité de spam d'un SMS normal.
-9. **Conclusion** : comparaison et choix du modèle.
+## 📊 Les données
+- Fichier `spam.csv` fourni par Jedha : 5 572 SMS en anglais, étiquetés « ham » (normal) ou « spam ».
+- Après suppression de **403 doublons** : **5 169 SMS**, dont 4 516 normaux et 653 spams (**12,6 % de spams** : les classes sont déséquilibrées).
 
-Pour avoir toujours les mêmes résultats, j'ai fixé la « graine » du hasard (`tf.keras.utils.set_random_seed(42)`).
+## 🛠️ Ma démarche
+1. **Préparation** : suppression des doublons, découpage **Train 60 % / Validation 20 % / Test 20 %** (stratifié), augmentation des spams **dans le Train seulement**, tokenisation (10 000 mots) et padding (50 mots par SMS).
+2. **Modèle Dense** (référence simple) : Embedding + moyenne des mots + couches Dense.
+3. **Modèle LSTM** : lit les mots dans l'ordre, avec arrêt automatique (EarlyStopping).
+4. **Transfer learning** : modèle pré-entraîné de Google (**NNLM**) + petite tête de décision.
+5. **Comparaison** des 3 modèles sur le même jeu de Test, avec une règle métier.
+6. **Bonus** : générateur de spams synthétiques, avec mesure de leur qualité.
+7. **Explicabilité** : les mots qui font le plus penser à un spam.
 
-## 4. Les résultats (sur les 1034 SMS de Test, dont 130 spams)
+## ✅ Résultats (jeu de Test : 1 034 SMS jamais vus)
 
-| Modèle | Accuracy | Vrais SMS bloqués par erreur (faux positifs) | Spams qui passent (faux négatifs) |
-|---|---|---|---|
-| **Dense (choisi)** | 98,3 % | **3** | 15 |
-| LSTM | 98,0 % | 5 | 16 |
+| Modèle | Accuracy | F1-score (spam) | Vrais SMS bloqués | Spams manqués |
+|---|---|---|---|---|
+| **Dense (gardé)** | **98,3 %** | **0,927** | **3** | **15** |
+| LSTM | 97,6 % | 0,898 | 5 | 20 |
+| Transfer learning (NNLM) | 94,1 % | 0,763 | 29 | 32 |
 
-Sur la classe spam uniquement :
+**Modèle gardé : le Dense.** Règle métier : bloquer le SMS d'un proche est plus grave que laisser passer une pub. On choisit donc d'abord le modèle qui bloque le moins de vrais SMS : **3 sur 904 (0,3 %)**, tout en attrapant **88,5 % des spams**.
 
-| Modèle | Précision | Rappel | F1-score |
-|---|---|---|---|
-| Dense | 0,975 | 0,885 | 0,927 |
-| LSTM | 0,958 | 0,877 | 0,916 |
+**Mots-signaux** appris par le modèle : « call », « free », « txt », « reply », « text ».
 
-- **Précision** : quand le modèle dit « spam », il a raison 97,5 fois sur 100 (Dense).
-- **Rappel** : sur 100 vrais spams, il en attrape 88 (Dense).
-- **F1-score** : l'équilibre entre les deux.
+## 💡 Ce que j'ai appris
+- Un modèle plus complexe (LSTM) n'est pas automatiquement meilleur qu'un modèle simple.
+- Le transfer learning n'aide que si le modèle pré-entraîné a appris sur des textes proches des nôtres (NNLM a appris sur des articles de presse, pas sur du langage SMS).
+- L'Accuracy seule ne suffit pas : il faut regarder les faux positifs.
 
-**Mots-signaux** : « call », « free », « txt », « reply », « text », « mobile », « prize », « stop » sont les mots qui font le plus monter la probabilité de spam.
+## ⚠️ Limites
+- Peu de données, des SMS anciens et en anglais.
+- Les spams changent avec le temps : il faudrait réentraîner le modèle régulièrement.
 
-**Spams générés** : le modèle Dense reconnaît 100 % des spams générés comme des spams (contre environ 92 % des vrais spams de la Validation), et les 100 messages générés sont tous différents.
+## ▶️ Lancer le projet
+1. Installer les librairies :
+   ```
+   pip install -r requirements.txt
+   ```
+2. Télécharger le modèle NNLM de Google (une seule fois), dans le dossier du projet :
+   ```
+   curl -L -C - --retry 20 -o nnlm.tar.gz "https://tfhub.dev/google/nnlm-en-dim50/2?tf-hub-format=compressed"
+   mkdir -p modele_nnlm && tar -xzf nnlm.tar.gz -C modele_nnlm
+   ```
+3. Ouvrir `AT&T.ipynb` et cliquer sur **Run All**.
 
-## 5. Le modèle choisi : Dense
-Les deux modèles sont très proches (l'écart représente quelques SMS sur 1034). Je garde le **Dense** parce qu'il bloque moins de vrais SMS (3 contre 5), qu'il a le meilleur F1-score, qu'il est plus simple et beaucoup plus rapide à entraîner. Pour un opérateur, bloquer un vrai SMS est pire que laisser passer un spam. Le LSTM est plus compliqué sans être meilleur sur des SMS courts.
+## 📁 Contenu du dossier
+- `AT&T.ipynb` : le notebook complet (code, graphiques, explications).
+- `spam.csv` : les données.
+- `requirements.txt` : les librairies nécessaires.
 
-## 6. Les limites
-- Le modèle laisse passer environ 1 spam sur 9 (15 sur 130) : c'est le point faible principal.
-- Le jeu de Test contient seulement 130 spams : une différence de 1 ou 2 SMS entre les deux modèles n'est pas significative.
-- Le modèle dit « spam » à partir de 50 % de certitude. Monter ce seuil (par exemple à 70 %) bloquerait moins de vrais SMS, mais laisserait passer plus de spams.
-- Il reste 3 vrais SMS bloqués par erreur et 15 spams qui passent : le modèle n'est pas parfait.
-- Le générateur de texte produit des caricatures de spam (mots répétés), pas de l'anglais naturel.
-- Les SMS viennent d'une base publique, pas d'AT&T : il faudrait tester sur de vrais SMS avant de l'utiliser pour de vrai.
-
-## 7. Lancer le projet chez soi
-```
-git clone https://github.com/Carelle777/PROJECT_ATT_SPAM_DETECTOR.git
-cd PROJECT_ATT_SPAM_DETECTOR
-pip install -r requirements.txt
-```
-Puis ouvrir `AT&T.ipynb` dans VS Code ou Jupyter et lancer toutes les cellules (Restart + Run All).
-
-Les modèles entraînés (fichiers `.h5`) et le tokenizer (`.pkl`) ne sont **pas** sur GitHub, car ils sont trop lourds : ils se recréent en lançant le notebook.
-
-## 8. Outils utilisés
-Python, pandas, numpy, scikit-learn, TensorFlow / Keras, matplotlib, seaborn, plotly.
+## 👩🏿‍💻 Autrice
+Carelle Nouko — projet réalisé dans le cadre de la formation Jedha (Data Science).

@@ -7,3 +7,9 @@ venv/
 .ipynb_checkpoints/
 __pycache__/
 .DS_Store
+
+modele_nnlm/
+modeles_google/
+nnlm.tar.gz
+ATT_export.txt
+.DS_Store
